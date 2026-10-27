@@ -178,9 +178,12 @@ HYPOTHESIS_PROFILE=thorough pytest tests/property  # 3000 examples, for bug hunt
 
 CI uses the `ci` profile (100 examples, derandomized, so a failure always
 reproduces): about two and a half minutes on a 16-core machine. The
-operator and conversion properties are parametrized by type, so every type
-is tested on every run, and run a sixteenth of the profile's count per
-parameter. Profiles are registered in `conftest.py`. A failure prints both programs and the model's value;
+operator and conversion properties are parametrized by one type (the left
+operand's, the destination's), so every such type is tested on every run,
+and run a sixteenth of the profile's count per parameter. The second type is
+drawn: `ci` reaches about half of the type pairs, the same half every run,
+while `dev` and `thorough` draw afresh each time. Profiles are registered in
+`conftest.py`. A failure prints both programs and the model's value;
 Hypothesis shrinks it to the smallest program that still fails.
 
 ### Plan

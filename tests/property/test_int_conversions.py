@@ -5,9 +5,14 @@ clang computes.
 A value of one type is converted to another at each site where integers.md
 says a conversion happens (constructor calls, typed and untyped locals,
 globals, `return`, augmented assignment). Random expressions reach these sites
-only by accident; here every (source type, destination type, site) triple is
-tested, with Hypothesis choosing the values, the edge values of each type
-first.
+only by accident; here every site is tested with every destination type on
+every run, with Hypothesis choosing the source type and the values, the edge
+values of each type first.
+
+The source type is drawn, not enumerated: the ci profile's six examples per
+(site, destination) reach about half of the (site, source, destination)
+triples, and, being derandomized, the same half every run. The dev and
+thorough profiles draw afresh each run and reach the rest.
 """
 
 import pytest
@@ -150,10 +155,10 @@ SITES = [
 ] + [f"augassign {op}" for op in ARITH_OPS + DIV_OPS + SHIFT_OPS]
 
 
-# Parametrized over the destination type as well as the site, so every type
-# gets examples on every run: drawn at random, a type-specific rule (such as
-# c_bool's `!= 0`) went untested in some runs. 162 parameters, so a
-# sixteenth of the profile's examples each.
+# Parametrized over the destination type as well as the site, so every
+# destination type gets examples on every run: drawn at random, a
+# type-specific rule (such as c_bool's `!= 0`) went untested in some runs.
+# 162 parameters, so a sixteenth of the profile's examples each.
 @pytest.mark.parametrize("dst", ALL_TYPES, ids=lambda t: t.name)
 @pytest.mark.parametrize("site", SITES)
 @settings(max_examples=max(5, settings.default.max_examples // 16))
