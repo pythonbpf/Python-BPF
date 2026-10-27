@@ -24,7 +24,7 @@ from tests.property.cints import (
     promote,
     untyped_local_type,
 )
-from tests.property.programs import Bin, ExpressionProgram, Lit, Neg, Not, Var
+from tests.property.programs import Bin, Cast, ExpressionProgram, Lit, Neg, Not, Var
 
 
 def walk(expr):
@@ -38,6 +38,19 @@ def nodes(program: ExpressionProgram):
     for _, _, expr in program.temps:
         yield from walk(expr)
     yield from walk(program.result)
+
+
+def folds_to_constant(expr) -> bool:
+    """Whether PythonBPF compiles `expr` to an LLVM constant: a literal, a
+    negated one (folded), or either through a 64-bit constructor call, which
+    converts at equal width and so passes the constant through."""
+    if isinstance(expr, Lit):
+        return True
+    if isinstance(expr, Neg):
+        return folds_to_constant(expr.operand)
+    if isinstance(expr, Cast):
+        return expr.ty.bits == 64 and folds_to_constant(expr.operand)
+    return False
 
 
 @dataclass(frozen=True)
@@ -65,6 +78,23 @@ GAPS: list[Gap] = [
         ExpressionProgram(
             [("a0", C_UINT32, 1)], [], Bin("<", Neg(Lit(2**31)), Var("a0", C_UINT32))
         ),
+    ),
+    Gap(
+        "negated-constant-call",
+        "`-c_uint64(1)` folds to the literal -1, an int: the USub fold fires "
+        "on any LLVM constant, not only a literal, and a 64-bit constructor "
+        "call of a constant is still one, so the call's type is dropped. C "
+        "negates in the call's type: -(unsigned long long)1 is UINT64_MAX, "
+        "and -(long long)1 stays 64-bit signed in a compare with a u32 "
+        "(pythonbpf/expr/expr_pass.py, the USub constant fold)",
+        lambda p: any(
+            isinstance(n, Neg)
+            and isinstance(n.operand, Cast)
+            and folds_to_constant(n.operand)
+            for n in nodes(p)
+        ),
+        # C: UINT64_MAX > 0, 1. PythonBPF: -1 > 0, 0.
+        ExpressionProgram([], [], Bin(">", Neg(Cast(C_UINT64, Lit(1))), Lit(0))),
     ),
     Gap(
         "untyped-local-unary-or-compare",
