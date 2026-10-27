@@ -51,6 +51,12 @@ class WorkerCrashed(Exception):
     pass
 
 
+class PythonBPFDiverges(AssertionError):
+    """PythonBPF fails where clang succeeds: it rejects the program, its code
+    crashes, or it returns a different value. A known gap's xfail expects
+    this and nothing else, so a broken model or gap predicate still fails."""
+
+
 # ── worker side ─────────────────────────────────────────────────────────────
 
 
@@ -199,16 +205,17 @@ def check_against_clang(program: Program, expected) -> None:
     try:
         ll_text = compile_pythonbpf(py_source)
     except PythonBPFCompileError as e:
-        raise AssertionError(
+        raise PythonBPFDiverges(
             f"PythonBPF failed to compile the program: {e}{shown}"
         ) from None
     try:
         got = _in_worker(_run_ir, ll_text, ret.name)
     except WorkerCrashed as e:
-        raise AssertionError(
+        raise PythonBPFDiverges(
             "PythonBPF's code crashed the host JIT (a trap or an LLVM abort"
             f"{f', or {e}' if str(e) else ''}); clang returns {reference}{shown}"
         ) from None
-    assert got == reference, (
-        f"PythonBPF returns {got}, clang returns {reference}{shown}"
-    )
+    if got != reference:
+        raise PythonBPFDiverges(
+            f"PythonBPF returns {got}, clang returns {reference}{shown}"
+        )

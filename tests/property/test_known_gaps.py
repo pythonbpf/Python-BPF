@@ -7,7 +7,7 @@ tests/property/known_gaps.py so the properties cover that ground again.
 import pytest
 
 from tests.property.cints import C_BOOL, C_INT64, convert
-from tests.property.harness import CLANG, check_against_clang
+from tests.property.harness import CLANG, PythonBPFDiverges, check_against_clang
 from tests.property.known_gaps import GAPS
 from tests.property.programs import Program
 
@@ -21,7 +21,7 @@ pytestmark = pytest.mark.skipif(CLANG is None, reason="clang is not installed")
             g,
             id=g.name,
             marks=pytest.mark.xfail(
-                strict=True, raises=AssertionError, reason=g.reason
+                strict=True, raises=PythonBPFDiverges, reason=g.reason
             ),
         )
         for g in GAPS
@@ -34,7 +34,7 @@ def test_known_gap_still_diverges(gap):
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=PythonBPFDiverges,
     reason="shift-result-type, in augmented assignment: `x >>= a` with x a "
     "c_int32 and a a c_uint32 shifts logically in u32; C shifts x's own int",
 )
@@ -55,7 +55,7 @@ GLOBAL_INIT_REASON = (
 )
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=GLOBAL_INIT_REASON)
+@pytest.mark.xfail(strict=True, raises=PythonBPFDiverges, reason=GLOBAL_INIT_REASON)
 @pytest.mark.parametrize(
     "ty, literal", [(C_INT64, -5), (C_BOOL, 2)], ids=["negative", "c_bool"]
 )
