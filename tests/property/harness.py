@@ -125,27 +125,37 @@ def compile_pythonbpf(source: str) -> str:
     errors = _Errors()
     logger = logging.getLogger("pythonbpf")
     logger.addHandler(errors)
+    # Each example's files go as soon as they are read (a thorough run makes
+    # tens of thousands); the sources are in the failure report anyway.
     try:
-        compile_to_ir(str(py), str(ll), loglevel=logging.WARNING)
-    except Exception as e:
-        raise PythonBPFCompileError(f"{type(e).__name__}: {e}") from e
+        try:
+            compile_to_ir(str(py), str(ll), loglevel=logging.WARNING)
+        except Exception as e:
+            raise PythonBPFCompileError(f"{type(e).__name__}: {e}") from e
+        finally:
+            logger.removeHandler(errors)
+        if errors.messages:
+            raise PythonBPFCompileError("; ".join(errors.messages))
+        return ll.read_text()
     finally:
-        logger.removeHandler(errors)
-    if errors.messages:
-        raise PythonBPFCompileError("; ".join(errors.messages))
-    return ll.read_text()
+        py.unlink(missing_ok=True)
+        ll.unlink(missing_ok=True)
 
 
 def compile_c(source: str) -> Path:
+    """The object file for `source`; the caller deletes it."""
     stem = WORKDIR / f"c{next(_names)}"
     c, obj = stem.with_suffix(".c"), stem.with_suffix(".o")
     c.write_text(source)
-    subprocess.run(
-        [CLANG, "-O0", "-fwrapv", "-w", "-c", "-fPIC", str(c), "-o", str(obj)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        subprocess.run(
+            [CLANG, "-O0", "-fwrapv", "-w", "-c", "-fPIC", str(c), "-o", str(obj)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        c.unlink(missing_ok=True)
     return obj
 
 
@@ -176,7 +186,11 @@ def check_against_clang(program: Program, expected) -> None:
         shown = ""
     ret: IntType = program.ret
 
-    reference = _in_worker(_run_object, str(compile_c(c_source)), ret.name)
+    obj = compile_c(c_source)
+    try:
+        reference = _in_worker(_run_object, str(obj), ret.name)
+    finally:
+        obj.unlink(missing_ok=True)
     assert reference == model, (
         f"the model in tests/property/cints.py says {model}, clang says "
         f"{reference}: the model is wrong, not PythonBPF{shown}"
