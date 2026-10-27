@@ -23,6 +23,7 @@ import multiprocessing
 import shutil
 import subprocess
 import tempfile
+from concurrent import futures
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
@@ -71,19 +72,30 @@ def _run_object(path: str, restype_name: str) -> int:
 
 
 _pool = None
+TIMEOUT = 60
 
 
-def _in_worker(fn, *args):
+def _in_worker(fn, *args, timeout=TIMEOUT):
     global _pool
     if _pool is None:
         _pool = ProcessPoolExecutor(
             max_workers=1, mp_context=multiprocessing.get_context("forkserver")
         )
     try:
-        return _pool.submit(fn, *args).result(timeout=60)
+        return _pool.submit(fn, *args).result(timeout=timeout)
     except BrokenProcessPool:
         _pool = None
         raise WorkerCrashed from None
+    except futures.TimeoutError:  # not the builtin one before Python 3.11
+        # The worker is still running the hung call: every later example
+        # would queue behind it, and shutdown would wait for it. Kill it and
+        # start a new pool. (_processes is private, but kill_workers() only
+        # exists from Python 3.14.)
+        for process in list(_pool._processes.values()):
+            process.kill()
+        _pool.shutdown(wait=False, cancel_futures=True)
+        _pool = None
+        raise WorkerCrashed(f"timed out after {timeout} s") from None
 
 
 @atexit.register
@@ -178,10 +190,10 @@ def check_against_clang(program: Program, expected) -> None:
         ) from None
     try:
         got = _in_worker(_run_ir, ll_text, ret.name)
-    except WorkerCrashed:
+    except WorkerCrashed as e:
         raise AssertionError(
-            "PythonBPF's code crashed the host JIT (a trap or an LLVM abort); "
-            f"clang returns {reference}{shown}"
+            "PythonBPF's code crashed the host JIT (a trap or an LLVM abort"
+            f"{f', or {e}' if str(e) else ''}); clang returns {reference}{shown}"
         ) from None
     assert got == reference, (
         f"PythonBPF returns {got}, clang returns {reference}{shown}"
