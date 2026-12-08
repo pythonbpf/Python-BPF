@@ -154,8 +154,8 @@ programs are generated, and each one is compiled two ways and run.
 | File | Property |
 |---|---|
 | `test_int_expressions.py` | Random straight-line programs over every ctypes integer type and `c_bool`: `+ - * / // % << >> & \| ^`, comparisons as values, unary `-`, `not`, constructor casts, typed and untyped temporaries, nested. The worked examples of `integers.md` are pinned with `@example`. |
-| `test_int_operators.py` | Every binary operator, parametrized by the left operand's type, with the right type and both values drawn (edge values first). Random trees rarely reach a negative dividend under a signed `%` and return it undisturbed; this property always does. |
-| `test_int_conversions.py` | Every conversion site, parametrized by the destination type: constructor call, declaration, reassignment, untyped local, global store, `return`, global initialiser, and each augmented assignment. The converted value is read back through an expression whose result depends on its sign and width, not just returned, so a value stored with the right bits but the wrong type is caught too. |
+| `test_int_operators.py` | Every binary operator on every pair of operand types, with both values drawn (edge values first). Random trees rarely reach a negative dividend under a signed `%` and return it undisturbed; this property always does. |
+| `test_int_conversions.py` | Every conversion site, from every source type to every destination type: constructor call, declaration, reassignment, untyped local, global store, `return`, global initialiser, and each augmented assignment. The converted value is read back through an expression whose result depends on its sign and width, not just returned, so a value stored with the right bits but the wrong type is caught too. |
 | `test_known_gaps.py` | Each known divergence's smallest program, as a strict xfail. |
 
 ### Known gaps
@@ -165,9 +165,9 @@ had fixed. Each has a predicate, so the properties step around it and keep
 finding *new* bugs, and a pinned program that `test_known_gaps.py` runs as a
 strict xfail. A fix makes that test XPASS, failing the run until the gap is
 deleted, at which point the properties cover that ground again. The
-operator and conversion properties step around a gap by drawing only what
-avoids it (not by filtering, which Hypothesis rightly complains about), with
-a comment naming the gap.
+operator and conversion properties skip the type pairs that always hit a gap,
+with the gap's name as the reason, and draw only values that avoid the rest
+(not by filtering, which Hypothesis rightly complains about).
 
 ### Running
 
@@ -177,14 +177,13 @@ HYPOTHESIS_PROFILE=thorough pytest tests/property  # 3000 examples, for bug hunt
 ```
 
 CI uses the `ci` profile (100 examples, derandomized, so a failure always
-reproduces): about two and a half minutes on a 16-core machine. The
-operator and conversion properties are parametrized by one type (the left
-operand's, the destination's), so every such type is tested on every run,
-and run a sixteenth of the profile's count per parameter. The second type is
-drawn: `ci` reaches about half of the type pairs, the same half every run,
-while `dev` and `thorough` draw afresh each time. Profiles are registered in
-`conftest.py`. A failure prints both programs and the model's value;
-Hypothesis shrinks it to the smallest program that still fails.
+reproduces): about six minutes on a 16-core machine. The operator and
+conversion properties are parametrized by both types (left and right
+operand, source and destination), so every pair is tested on every run, and
+run a 144th of the profile's count per pair, at least two: `ci` runs two,
+`thorough` twenty. Profiles are registered in `conftest.py`. A failure
+prints both programs and the model's value; Hypothesis shrinks it to the
+smallest program that still fails.
 
 ### Plan
 

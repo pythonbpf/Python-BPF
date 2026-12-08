@@ -5,14 +5,9 @@ clang computes.
 A value of one type is converted to another at each site where integers.md
 says a conversion happens (constructor calls, typed and untyped locals,
 globals, `return`, augmented assignment). Random expressions reach these sites
-only by accident; here every site is tested with every destination type on
-every run, with Hypothesis choosing the source type and the values, the edge
-values of each type first.
-
-The source type is drawn, not enumerated: the ci profile's six examples per
-(site, destination) reach about half of the (site, source, destination)
-triples, and, being derandomized, the same half every run. The dev and
-thorough profiles draw afresh each run and reach the rest.
+only by accident; here every site is tested with every source and destination
+type on every run, with Hypothesis choosing the values, the edge values of
+each type first.
 """
 
 import pytest
@@ -144,7 +139,7 @@ def _site_program(site, src, dst, value, other, probe):
     raise ValueError(site)
 
 
-SITES = [
+ASSIGNMENT_SITES = [
     "constructor",
     "declare",
     "reassign",
@@ -152,47 +147,79 @@ SITES = [
     "global_store",
     "return",
     "global_init",
-] + [f"augassign {op}" for op in ARITH_OPS + DIV_OPS + SHIFT_OPS]
+]
 
 
-# Parametrized over the destination type as well as the site, so every
-# destination type gets examples on every run: drawn at random, a
-# type-specific rule (such as c_bool's `!= 0`) went untested in some runs.
-# 162 parameters, so a sixteenth of the profile's examples each.
-@pytest.mark.parametrize("dst", ALL_TYPES, ids=lambda t: t.name)
-@pytest.mark.parametrize("site", SITES)
-@settings(max_examples=max(5, settings.default.max_examples // 16))
-@given(data=st.data())
-def test_conversion_matches_clang(site, dst, data):
-    # Known gaps are stepped around by drawing only what avoids them, not by
-    # filtering (test_known_gaps.py pins each one):
-    sources = ALL_TYPES
+def _gap(site, src, dst):
+    """The known gap converting `src` to `dst` at `site` always hits, if any
+    (test_known_gaps.py pins each one)."""
     if site in ("augassign <<", "augassign >>"):
-        # shift-result-type: `x >>= a` is typed by both operands, so only a
-        # source that leaves the type at x's own promoted type
-        sources = [t for t in ALL_TYPES if common_type(dst, t) == promote(dst)]
-    if site == "untyped_local":
-        # untyped-copy-keeps-source-type: `x = a0` keeps a0's type, which is
-        # right only for a 64-bit a0 (and dst plays no part here)
-        sources = [t for t in ALL_TYPES if untyped_local_type(t) == t]
+        # `x >>= a` is typed by both operands: right only for a source that
+        # leaves the type at x's own promoted type
+        if common_type(dst, src) != promote(dst):
+            return "shift-result-type"
+    if site == "untyped_local" and untyped_local_type(src) != src:
+        # `x = a0` keeps a0's type: right only for a 64-bit a0
+        return "untyped-copy-keeps-source-type"
     if site == "global_init" and dst.is_bool:
-        pytest.skip("known gap global-initialiser: c_bool(2) keeps its low bit")
-    src = data.draw(st.sampled_from(sources), label="src")
+        return "global-initialiser: c_bool(2) keeps its low bit"
+    return None
 
-    if site in ("augassign <<", "augassign >>"):
-        # a count out of range is undefined in C
-        top = min(promote(dst).bits - 1, src.max)
-        value = data.draw(st.integers(0, top), label="count")
-    elif site == "global_init":
-        # global-initialiser: a negative initialiser is emitted as 0. `value`
-        # is the initialiser literal itself, out-of-range ones included.
-        value = data.draw(st.integers(0, INT64_MAX), label="initialiser")
-    else:
-        value = data.draw(values_of(src), label="value")
-    other = data.draw(values_of(dst), label="other")
-    # global_init's gap is the value itself, which the type probes multiply
-    # away (global_store reads a global's type through them)
-    probes = ["value"] if site == "global_init" else sorted(PROBES)
-    probe = data.draw(st.sampled_from(probes), label="probe")
-    program, expected = _site_program(site, src, dst, value, other, PROBES[probe])
-    check_against_clang(program, expected)
+
+def _cases(sites):
+    """Every (site, source, destination), a pair that always hits a known gap
+    as a skip naming it."""
+    for site in sites:
+        for src in ALL_TYPES:
+            # dst plays no part in an untyped local: one case per source
+            for dst in [src] if site == "untyped_local" else ALL_TYPES:
+                gap = _gap(site, src, dst)
+                yield pytest.param(
+                    site,
+                    src,
+                    dst,
+                    id=f"{site}-{src.name}-{dst.name}",
+                    marks=[pytest.mark.skip(reason=f"known gap {gap}")] if gap else [],
+                )
+
+
+def _conversion_test(sites):
+    # 81 type pairs per site, so a 144th of the profile's examples each, and
+    # at least two (the first is each type's minimum, then Hypothesis draws).
+    @pytest.mark.parametrize("site, src, dst", _cases(sites))
+    @settings(max_examples=max(2, settings.default.max_examples // 144))
+    @given(data=st.data())
+    def test(site, src, dst, data):
+        if site in ("augassign <<", "augassign >>"):
+            # a count out of range is undefined in C
+            top = min(promote(dst).bits - 1, src.max)
+            value = data.draw(st.integers(0, top), label="count")
+        elif site == "global_init":
+            # global-initialiser: a negative initialiser is emitted as 0.
+            # `value` is the initialiser literal itself, out-of-range ones
+            # included.
+            value = data.draw(st.integers(0, INT64_MAX), label="initialiser")
+        else:
+            value = data.draw(values_of(src), label="value")
+        other = data.draw(values_of(dst), label="other")
+        # global_init's gap is the value itself, which the type probes
+        # multiply away (global_store reads a global's type through them)
+        probes = ["value"] if site == "global_init" else sorted(PROBES)
+        probe = data.draw(st.sampled_from(probes), label="probe")
+        program, expected = _site_program(site, src, dst, value, other, PROBES[probe])
+        check_against_clang(program, expected)
+
+    return test
+
+
+# One test per group of sites, not one for all 1386 cases: Hypothesis's
+# pytest plugin wraps a parametrized test's settings once per case, each
+# wrapping the last, and past about 950 cases reading them overflows the
+# stack (hypothesis 6.170, _hypothesis_pytestplugin.py).
+test_assignment_conversion_matches_clang = _conversion_test(ASSIGNMENT_SITES)
+test_augassign_arithmetic_matches_clang = _conversion_test(
+    [f"augassign {op}" for op in ARITH_OPS]
+)
+test_augassign_division_and_shift_matches_clang = _conversion_test(
+    [f"augassign {op}" for op in DIV_OPS + SHIFT_OPS]
+)
