@@ -202,12 +202,17 @@ def _conversion_test(sites):
         else:
             value = data.draw(values_of(src), label="value")
         other = data.draw(values_of(dst), label="other")
-        # global_init's gap is the value itself, which the type probes
-        # multiply away (global_store reads a global's type through them)
-        probes = ["value"] if site == "global_init" else sorted(PROBES)
-        probe = data.draw(st.sampled_from(probes), label="probe")
-        program, expected = _site_program(site, src, dst, value, other, PROBES[probe])
-        check_against_clang(program, expected)
+        # Every probe on every example, not one drawn: the type probes
+        # multiply the value away, so each reads only half of what was
+        # stored, and at two examples a case a drawn probe left most cases
+        # without the value or the sign check. global_init's gap is the value
+        # itself, which the type probes multiply away (global_store reads a
+        # global's type through them).
+        for probe in ["value"] if site == "global_init" else sorted(PROBES):
+            program, expected = _site_program(
+                site, src, dst, value, other, PROBES[probe]
+            )
+            check_against_clang(program, expected)
 
     return test
 
