@@ -1,4 +1,5 @@
 import ast
+import ctypes
 from llvmlite import ir
 from logging import Logger
 import logging
@@ -667,8 +668,11 @@ def _handle_vmlinux_cast(
     # TODO: add a field value type check here
     # print(arg_type)
     if isinstance(arg_type, Field):
-        if ctypes_to_ir(arg_type.type.__name__):
-            # Cast integer to pointer
+        is_pointer = arg_type.ctype_complex_type is not None and issubclass(
+            arg_type.ctype_complex_type, ctypes._Pointer
+        )
+        if is_ctypes(arg_type.type.__name__) or is_pointer:
+            # Cast the loaded integer or pointer-backed field to a pointer
             casted_ptr = builder.inttoptr(arg_val, ptr_type)
         else:
             logger.error(f"Unsupported type for vmlinux cast: {arg_type}")
