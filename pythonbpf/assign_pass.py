@@ -217,7 +217,7 @@ def handle_variable_assignment(
             logger.info(
                 f"Creating temporary variable for pointer assignment to {var_name}"
             )
-            var_ptr_tmp = local_sym_tab[f"{var_name}_tmp"].var
+            var_ptr_tmp = local_sym_tab[f"{var_name}.tmp"].var
             builder.store(val, var_ptr_tmp)
             val = var_ptr_tmp
         else:
