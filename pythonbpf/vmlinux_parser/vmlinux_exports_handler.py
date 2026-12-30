@@ -121,7 +121,7 @@ class VmlinuxHandler:
                 struct_ptr = builder.load(var_info.var)
 
                 # Determine the preallocated tmp name that assignment pass should have created
-                tmp_name = f"{struct_var_name}_{field_name}_tmp"
+                tmp_name = f"{struct_var_name}.{field_name}.tmp"
 
                 # Use bpf_probe_read_kernel for non-context struct field access
                 field_value = self.load_struct_field(

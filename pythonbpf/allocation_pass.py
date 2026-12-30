@@ -411,10 +411,10 @@ def _allocate_for_map_method(
     local_sym_tab[var_name] = LocalSymbol(var, ir_type, value_type)
     # Temporary variable for computed values
     tmp_ir_type = value_ir_type
-    var_tmp = builder.alloca(tmp_ir_type, name=f"{var_name}_tmp")
-    local_sym_tab[f"{var_name}_tmp"] = LocalSymbol(var_tmp, tmp_ir_type)
+    var_tmp = builder.alloca(tmp_ir_type, name=f"{var_name}.tmp")
+    local_sym_tab[f"{var_name}.tmp"] = LocalSymbol(var_tmp, tmp_ir_type)
     logger.info(
-        f"Pre-allocated {var_name} and {var_name}_tmp for map method lookup of type {value_ir_type}"
+        f"Pre-allocated {var_name} and {var_name}.tmp for map method lookup of type {value_ir_type}"
     )
 
 
@@ -428,11 +428,11 @@ def _allocate_for_map_method_fallback(builder, var_name, local_sym_tab):
 
     # Temporary variable for computed values
     tmp_ir_type = ir.IntType(64)
-    var_tmp = builder.alloca(tmp_ir_type, name=f"{var_name}_tmp")
-    local_sym_tab[f"{var_name}_tmp"] = LocalSymbol(var_tmp, tmp_ir_type)
+    var_tmp = builder.alloca(tmp_ir_type, name=f"{var_name}.tmp")
+    local_sym_tab[f"{var_name}.tmp"] = LocalSymbol(var_tmp, tmp_ir_type)
 
     logger.info(
-        f"Pre-allocated {var_name} and {var_name}_tmp for map method (fallback)"
+        f"Pre-allocated {var_name} and {var_name}.tmp for map method (fallback)"
     )
 
 
@@ -644,7 +644,7 @@ def _allocate_for_attribute(
                 field_size_bits = 64
 
             # Pre-allocate the tmp storage used by load_struct_field (so we don't alloca inside handler)
-            tmp_name = f"{struct_var}_{field_name}_tmp"
+            tmp_name = f"{struct_var}.{field_name}.tmp"
             tmp_ir_type = ir.IntType(field_size_bits)
             tmp_var = builder.alloca(tmp_ir_type, name=tmp_name)
             tmp_var.align = byte_size(tmp_ir_type)
